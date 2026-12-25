@@ -1,0 +1,46 @@
+# Lost your NVIDIA SHIELD remote? This makes it beep from an ESP32. No ADB, no SHIELD app.
+#
+# Works only while the SHIELD is powered off or unplugged. Asleep is not enough, the remote
+# stays connected then. The remote does not need to be paired again afterwards.
+#
+# Its Bluetooth address: power the SHIELD off, look for "NVIDIA SHIELD Remote" in the log.
+substitutions:
+  shield_remote_mac: "AA:BB:CC:DD:EE:FF"
+
+esp32_ble_tracker:
+
+ble_client:
+  - mac_address: ${shield_remote_mac}
+    id: shield_remote
+    auto_connect: false   # never true: the remote is dead to the SHIELD while the ESP32 holds it
+    on_connect:
+      - script.stop: give_up
+      - repeat:
+          count: 10       # the remote beeps once per write
+          then:
+            - ble_client.ble_write:
+                id: shield_remote
+                service_uuid: "1802"          # Immediate Alert
+                characteristic_uuid: "2A06"   # Alert Level
+                value: [0x02]
+            - delay: 2s
+      - ble_client.disconnect: shield_remote
+
+script:
+  - id: give_up           # a connect that never lands would grab the remote later
+    then:
+      - delay: 45s
+      - ble_client.disconnect: shield_remote
+
+button:
+  - platform: template
+    name: "Beep SHIELD Remote"
+    on_press:
+      - script.execute: give_up
+      - ble_client.connect: shield_remote
+
+binary_sensor:
+  - platform: ble_presence
+    mac_address: ${shield_remote_mac}
+    name: "SHIELD Remote Reachable"
+    timeout: 30s
